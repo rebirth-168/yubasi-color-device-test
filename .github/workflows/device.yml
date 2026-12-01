@@ -1,0 +1,51 @@
+name: Publish device test
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: old-device-test
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Retrieve and verify the published release
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://a887f2aa.yubasi-color-assistant.pages.dev'
+          mkdir site
+          cd site
+          for file in index.html connection.txt NOTICE.md; do
+            curl --fail --silent --show-error --retry 2 --connect-timeout 10 --max-time 40 "$base/$file" -o "$file"
+          done
+          sha256sum -c <<'SUMS'
+          f1b34f39002df1da2620fc14400dad9317fafb3908c62528ab897cf6406e77e3  index.html
+          4cef8b506ecfb92fa54caab8c37e5cfaf73e56cbd3057c092079d4d9d8d23078  connection.txt
+          f168ba152abc32ebf8115f8afc17019e40867e25befccfd572bbbc13ecfb6553  NOTICE.md
+          SUMS
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("index.html")
+          html = p.read_text(encoding="utf-8")
+          policy = "default-src 'none'; script-src 'sha256-w6t41iLpOIlc1qLS/kjIT1c/yOJOJHc8ibE6THV6mkc='; style-src 'unsafe-inline'; img-src data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+          head = '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">'
+          p.write_text(html.replace('<meta charset="UTF-8">','<meta charset="UTF-8">'+head,1),encoding="utf-8")
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{steps.release.outputs.page_url}}
+    steps:
+      - id: release
+        uses: actions/deploy-pages@v4
